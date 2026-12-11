@@ -74,11 +74,17 @@ B1 n+ n- poly 2m a^3*b^2 -1m b   * current n+ -> n- = sum of coef * node^power t
 | File | Role |
 |---|---|
 | `src/netlist.*` | Netlist data model, value parsing, parser |
-| `src/mna.*` | MNA stamping, source vectors, nonlinear device models, Newton solver |
-| `src/analysis.*` | `op`, `dc`, `ac`, `tran`, `poles`, `arnoldi`, `moments`, `reduce` (PRIMA and AWE). These return data and do no I/O. |
-| `src/main.cpp` | Command line, CSV output |
+| `src/mna.*` | MNA stamping, source vectors, sparse LU wrapper, Newton solver |
+| `src/devices.cpp` | Nonlinear device models (diode, NMOS, polynomial source): currents and Jacobian entries |
+| `src/analysis.hpp` | Public interface of all analyses. They return data and do no I/O. |
+| `src/analysis_basic.cpp` | `op`, `dc`, `ac`, `poles`, probe resolution |
+| `src/transient.cpp` | `tran`: fixed step and adaptive step control |
+| `src/reduction.cpp` | `arnoldi`, `moments`, AWE, PRIMA, `reduce` |
+| `src/stats.cpp` | `lu_stats`: sparsity, fill-in, timing |
+| `src/report.*` | Everything the command line prints or writes (CSV, tables) |
+| `src/main.cpp` | Argument parsing and directive dispatch |
 | `tests/test_sim.cpp` | Tests with inline netlists, each checked against a hand-derived answer |
-| `examples/` | Four small demo netlists |
+| `examples/` | Small demo netlists |
 
 ## Tests
 
