@@ -6,8 +6,14 @@
 #include <Eigen/Sparse>
 #include <Eigen/SparseLU>
 #include <complex>
+#include <vector>
 
 #include "netlist.hpp"
+
+// Add v to entry (r, c) of a triplet list; 1-based indices, 0 is ground and is skipped.
+inline void put(std::vector<Eigen::Triplet<double>>& t, int r, int c, double v) {
+    if (r > 0 && c > 0) t.emplace_back(r - 1, c - 1, v);
+}
 
 using SpMat = Eigen::SparseMatrix<double>;
 using cd = std::complex<double>;

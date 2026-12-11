@@ -16,7 +16,11 @@ if(NOT TARGET Eigen3::Eigen)
   set_target_properties(Eigen3::Eigen PROPERTIES INTERFACE_INCLUDE_DIRECTORIES "${EIGEN3_INCLUDE_DIR}")
 endif()
 
-add_library(simcore STATIC src/netlist.cpp src/mna.cpp src/analysis.cpp)
+add_library(simcore STATIC
+  src/netlist.cpp
+  src/mna.cpp src/devices.cpp
+  src/analysis_basic.cpp src/transient.cpp src/reduction.cpp src/stats.cpp
+  src/report.cpp)
 target_include_directories(simcore PUBLIC src)
 target_link_libraries(simcore PUBLIC Eigen3::Eigen)
 
