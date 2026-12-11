@@ -12,41 +12,28 @@ namespace {
 constexpr double GMIN = 1e-12;  // shunt conductance on every node: keeps DC matrices non-singular
 }  // namespace
 
-Mna build(Circuit& c) {
-    c.nbr = 0;
-    for (auto& e : c.elems) e.br = (e.type == 'V' || e.type == 'L' || e.type == 'E') ? ++c.nbr : 0;
+Mna build(const Circuit& c) {
     Mna m; m.n = c.nodes + c.nbr;
-    std::vector<Trip> g, cc;
-    for (auto& e : c.elems) {
-        int a = e.n[0], b = e.n[1], k = c.nodes + e.br;
-        auto two = [&](std::vector<Trip>& t, double v) { put(t, a, a, v); put(t, b, b, v); put(t, a, b, -v); put(t, b, a, -v); };
-        switch (e.type) {
-            case 'R': if (e.val == 0) throw std::runtime_error("zero-ohm resistor " + e.name); two(g, 1 / e.val); break;
-            case 'C': two(cc, e.val); break;
-            case 'L': case 'V': case 'E':
-                put(g, a, k, 1); put(g, b, k, -1); put(g, k, a, -1); put(g, k, b, 1);   // branch row is -(Va - Vb ...) = ...: antisymmetric incidence
-                if (e.type == 'L') put(cc, k, k, e.val);
-                if (e.type == 'E') { put(g, k, e.n[2], e.val); put(g, k, e.n[3], -e.val); }  // Va - Vb = gain (Vc - Vd)
-                break;
-            case 'G':  // current gm (Vc - Vd) flows a -> b through the source
-                put(g, a, e.n[2], e.val); put(g, a, e.n[3], -e.val); put(g, b, e.n[2], -e.val); put(g, b, e.n[3], e.val); break;
-        }
-    }
-    for (int i = 1; i <= c.nodes; i++) put(g, i, i, GMIN);
+    Stamper st; st.nodes = c.nodes;
+    for (auto& d : c.devices) d->stamp(st);
+    for (int i = 1; i <= c.nodes; i++) st.G(i, i, GMIN);
     m.G.resize(m.n, m.n); m.C.resize(m.n, m.n);
-    m.G.setFromTriplets(g.begin(), g.end()); m.C.setFromTriplets(cc.begin(), cc.end());
+    m.G.setFromTriplets(st.g.begin(), st.g.end()); m.C.setFromTriplets(st.c.begin(), st.c.end());
     return m;
 }
 
 VectorXd sources(const Circuit& c, Src mode, double t) {
     VectorXd b = VectorXd::Zero(c.nodes + c.nbr);
-    for (auto& e : c.elems) {
-        if (e.type != 'V' && e.type != 'I') continue;
-        double v = mode == Src::AC ? e.w.ac : mode == Src::Time ? e.w.at(t) : e.w.at(0);
-        if (e.type == 'V') b(c.nodes + e.br - 1) = -v;   // branch row carries the negated KVL equation
-        else { if (e.n[0] > 0) b(e.n[0] - 1) -= v; if (e.n[1] > 0) b(e.n[1] - 1) += v; }  // I flows n0 -> n1 through the source
-    }
+    for (auto& d : c.devices) d->source(b, mode, t, c.nodes);
     return b;
+}
+
+void nl_eval(const Circuit& c, const VectorXd& x, VectorXd& f, SpMat& J) {
+    f = VectorXd::Zero(x.size());
+    std::vector<Trip> jt;
+    for (auto& d : c.devices) if (d->nonlinear()) d->eval(x, f, jt);
+    J.resize(x.size(), x.size());
+    J.setFromTriplets(jt.begin(), jt.end());
 }
 
 LuReal::LuReal(SpMat A) {

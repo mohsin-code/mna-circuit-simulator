@@ -74,8 +74,8 @@ B1 n+ n- poly 2m a^3*b^2 -1m b   * current n+ -> n- = sum of coef * node^power t
 | File | Role |
 |---|---|
 | `src/netlist.*` | Netlist data model, value parsing, parser |
-| `src/mna.*` | MNA stamping, source vectors, sparse LU wrapper, Newton solver |
-| `src/devices.cpp` | Nonlinear device models (diode, NMOS, polynomial source): currents and Jacobian entries |
+| `src/mna.*` | Assembles G and C from the devices, source vectors, sparse LU wrapper, Newton solver |
+| `src/devices.*` | The `Device` class hierarchy (resistor, capacitor, inductor, V/I sources, VCVS, VCCS, diode, NMOS, polynomial source) and the netlist-letter registry |
 | `src/analysis.hpp` | Public interface of all analyses. They return data and do no I/O. |
 | `src/analysis_basic.cpp` | `op`, `dc`, `ac`, `poles`, probe resolution |
 | `src/transient.cpp` | `tran`: fixed step and adaptive step control |
@@ -85,6 +85,10 @@ B1 n+ n- poly 2m a^3*b^2 -1m b   * current n+ -> n- = sum of coef * node^power t
 | `src/main.cpp` | Argument parsing and directive dispatch |
 | `tests/test_sim.cpp` | Tests with inline netlists, each checked against a hand-derived answer |
 | `examples/` | Small demo netlists |
+
+## Adding a device
+
+Every element is a subclass of `Device` (`src/devices.hpp`). A device stamps itself into G and C (`stamp`), adds to the source vector (`source`), and, if nonlinear, evaluates its currents and Jacobian (`eval`). To add one, write the class in `src/devices.cpp` and add one line to the registry that maps its netlist letter to a constructor. The parser, matrix assembly and Newton solver need no changes.
 
 ## Tests
 

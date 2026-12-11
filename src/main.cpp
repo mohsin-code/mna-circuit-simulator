@@ -75,7 +75,7 @@ int main(int argc, char** argv) {
         Circuit c = parse(in);
         Mna m = build(c);
         fs::create_directories(out);
-        std::cout << "nodes=" << c.nodes << " branches=" << c.nbr << " elements=" << c.elems.size() << "\n";
+        std::cout << "nodes=" << c.nodes << " branches=" << c.nbr << " elements=" << c.devices.size() << "\n";
         std::vector<Directive> ds = c.directives;
         if (ds.empty()) ds.push_back({"op", {}});
         Sweep ac_range; const Sweep* last_ac = nullptr;

@@ -52,9 +52,11 @@ Table tran(const Circuit& c, const Mna& m, const TranOpts& o, const std::vector<
     // ---- adaptive stepping ----
     double hmax = o.h, hmin = 1e-12 * o.tstop;
     std::vector<double> bp;                                 // PWL corners inside (0, tstop), then tstop
-    for (auto& e : c.elems) {
-        if (e.type == 'V' || e.type == 'I') for (double tb : e.w.breaks()) if (tb > hmin && tb < o.tstop - hmin) bp.push_back(tb);
-        if ((e.type == 'V' || e.type == 'I') && e.w.sine && e.w.freq > 0) hmax = std::min(hmax, 1.0 / (20 * e.w.freq));
+    for (auto& d : c.devices) {
+        const Wave* w = d->wave();
+        if (!w) continue;
+        for (double tb : w->breaks()) if (tb > hmin && tb < o.tstop - hmin) bp.push_back(tb);
+        if (w->sine && w->freq > 0) hmax = std::min(hmax, 1.0 / (20 * w->freq));
     }
     std::sort(bp.begin(), bp.end()); bp.push_back(o.tstop);
     struct Pt { double t; VectorXd x; };

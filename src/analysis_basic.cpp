@@ -28,7 +28,7 @@ std::vector<Probe> resolve(const Circuit& c, const std::vector<std::string>& spe
             if (it == c.id.end() || it->second == 0) throw std::runtime_error("unknown node in probe " + s);
             out.push_back({s, it->second - 1});
         } else if (kind == "i") {
-            const Element* e = c.find(name);
+            const Device* e = c.find(name);
             if (!e || !e->br) throw std::runtime_error("probe " + s + ": only V, L and E elements have branch currents");
             out.push_back({s, c.nodes + e->br - 1});
         } else throw std::runtime_error("bad probe: " + s);
@@ -56,10 +56,11 @@ SpMat linearized(const Circuit& c, const Mna& m) {
 }
 
 Table dc(const Circuit& c, const Mna& m, const std::string& src, double start, double stop, double step, const std::vector<Probe>& p) {
-    Circuit cc = c;  // sweep a private copy of the source
-    Element* e = nullptr;
-    for (auto& el : cc.elems) if (el.name == lower(src) && (el.type == 'V' || el.type == 'I')) e = &el;
-    if (!e) throw std::runtime_error(".dc: no V or I source named " + src);
+    Circuit cc = c;  // sweep a private copy: the swept source is replaced by a DC source of the current value
+    size_t idx = cc.devices.size();
+    for (size_t i = 0; i < cc.devices.size(); i++) if (cc.devices[i]->name == lower(src) && cc.devices[i]->wave()) idx = i;
+    if (idx == cc.devices.size()) throw std::runtime_error(".dc: no V or I source named " + src);
+    const DevicePtr original = cc.devices[idx];
     if (step == 0 || (stop - start) * step < 0) throw std::runtime_error(".dc: bad step");
     Table t; t.cols.push_back(lower(src));
     for (auto& pr : p) t.cols.push_back(pr.label);
@@ -67,7 +68,7 @@ Table dc(const Circuit& c, const Mna& m, const std::string& src, double start, d
     int npts = (int)std::floor((stop - start) / step + 1e-9) + 1;
     for (int i = 0; i < npts; i++) {
         double v = start + i * step;
-        e->w = Wave{}; e->w.dc = v;
+        cc.devices[idx] = original->with_dc(v);
         VectorXd b = sources(cc, Src::DC);
         if (!c.nonlinear()) x = LuReal(m.G).solve(b);
         else if (newton(cc, m.G, b, x) < 0) throw std::runtime_error(".dc: Newton failed at " + std::to_string(v));  // warm start from previous point

@@ -20,7 +20,7 @@ void write_csv(const std::filesystem::path& path, const Table& t) {
 void print_op(const Circuit& c, const Eigen::VectorXd& x) {
     for (auto& p : resolve(c, c.probes, true)) std::cout << p.label << " = " << x(p.idx) << "\n";
     if (c.probes.empty())
-        for (auto& e : c.elems) if (e.br) std::cout << "i(" << e.name << ") = " << x(c.nodes + e.br - 1) << "\n";
+        for (auto& d : c.devices) if (d->br) std::cout << "i(" << d->name << ") = " << x(c.nodes + d->br - 1) << "\n";
 }
 
 static void print_pole(cd s) {

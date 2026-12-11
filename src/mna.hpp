@@ -10,11 +10,6 @@
 
 #include "netlist.hpp"
 
-// Add v to entry (r, c) of a triplet list; 1-based indices, 0 is ground and is skipped.
-inline void put(std::vector<Eigen::Triplet<double>>& t, int r, int c, double v) {
-    if (r > 0 && c > 0) t.emplace_back(r - 1, c - 1, v);
-}
-
 using SpMat = Eigen::SparseMatrix<double>;
 using cd = std::complex<double>;
 
@@ -23,12 +18,10 @@ struct Mna {
     int n = 0;  // total unknowns
 };
 
-enum class Src { DC, AC, Time };
-
-Mna build(Circuit& c);                                       // assigns branch indices, stamps G and C
+Mna build(const Circuit& c);                                 // asks every device to stamp G and C
 Eigen::VectorXd sources(const Circuit& c, Src mode, double t = 0);
 
-// f(x): nonlinear device currents leaving each node; J = df/dx.
+// f(x): nonlinear device currents leaving each node; J = df/dx. Sums the contributions of the nonlinear devices.
 void nl_eval(const Circuit& c, const Eigen::VectorXd& x, Eigen::VectorXd& f, SpMat& J);
 
 // Sparse LU that throws on a singular matrix.
