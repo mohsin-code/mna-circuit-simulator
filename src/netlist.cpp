@@ -37,7 +37,7 @@ double Wave::at(double t) const {
 }
 
 bool Circuit::nonlinear() const {
-    return std::any_of(elems.begin(), elems.end(), [](const Element& e) { return e.type == 'D' || e.type == 'M'; });
+    return std::any_of(elems.begin(), elems.end(), [](const Element& e) { return e.type == 'D' || e.type == 'M' || e.type == 'B'; });
 }
 const Element* Circuit::find(const std::string& name) const {
     for (auto& e : elems) if (e.name == lower(name)) return &e;
@@ -95,6 +95,22 @@ Circuit parse(std::istream& in) {
             case 'E': case 'G': need(6); for (int i = 0; i < 4; i++) nd(i, 1 + i); e.val = parse_value(t[5]); break;  // out+ out- ctl+ ctl- gain
             case 'D': need(3); nd(0, 1); nd(1, 2); e.val = t.size() > 3 ? parse_value(t[3]) : 1e-14; e.p2 = t.size() > 4 ? parse_value(t[4]) : 0.026; break;  // anode cathode [Is [nVt]]
             case 'M': need(6); for (int i = 0; i < 3; i++) nd(i, 1 + i); e.val = parse_value(t[4]); e.p2 = parse_value(t[5]); break;  // drain gate source beta Vt
+            case 'B': {  // B n+ n- poly coef monomial [coef monomial ...]   monomial = node[^p][*node[^p]...]
+                need(6); nd(0, 1); nd(1, 2);
+                if (lower(t[3]) != "poly") throw std::runtime_error("B element supports only 'poly': " + line);
+                if ((t.size() - 4) % 2) throw std::runtime_error("B element needs coefficient/monomial pairs: " + line);
+                for (size_t i = 4; i + 1 < t.size(); i += 2) {
+                    Mono mo; mo.k = parse_value(t[i]);
+                    std::istringstream fs(t[i + 1]); std::string fac;
+                    while (std::getline(fs, fac, '*')) {
+                        size_t hat = fac.find('^');
+                        int pw = hat == std::string::npos ? 1 : std::stoi(fac.substr(hat + 1));
+                        if (pw < 1) throw std::runtime_error("power must be >= 1: " + t[i + 1]);
+                        mo.f.push_back({node_id(ck, fac.substr(0, hat)), pw});
+                    }
+                    e.poly.push_back(mo);
+                }
+                break; }
             default: throw std::runtime_error("unknown element: " + t[0]);
         }
         ck.elems.push_back(e);

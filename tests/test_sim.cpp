@@ -130,6 +130,16 @@ int main() {
     {   bool threw = false;
         try { Sim s("V1 a 0 DC 1\nV2 a 0 DC 2\n"); op(s.c, s.m); } catch (...) { threw = true; }
         CHECK_NEAR("conflicting sources are reported", threw, 1, 0); }
+    {   Sim s("V1 a 0 DC 2\nB1 0 out poly 1m a^2\nR1 out 0 1k\n");                    // current 1m*Va^2 = 4 mA into out
+        CHECK_NEAR("poly source drives a load", s.v(op(s.c, s.m), "out"), 4.0, 1e-6); }
+    {   Sim s("I1 0 a 8m\nB1 a 0 poly 1m a^3\n");                                      // 8 mA = 1m * Va^3  ->  Va = 2
+        CHECK_NEAR("poly source solved by Newton", s.v(op(s.c, s.m), "a"), 2.0, 1e-6); }
+    {   Sim s("V1 a 0 DC 2\nV2 b 0 DC 3\nB1 out 0 poly 0.5m a^3*b^2 -1m b\nR1 out 0 1k\n");   // I = 0.5m*8*9 - 3m = 33 mA out of out
+        CHECK_NEAR("poly source, multi-node terms", s.v(op(s.c, s.m), "out"), -33.0, 1e-6); }
+    {   Sim s("V1 a 0 DC 2 AC 1\nB1 0 out poly 1m a^3\nR1 out 0 1k\n");              // small signal: d/dVa (1m Va^3) * R = 12
+        Table t = ac(s.c, s.m, {"lin", 1, 1e3, 1e3}, resolve(s.c, {"v(out)"}));
+        CHECK_NEAR("poly source small-signal gain", t.rows[0][1], 12.0, 1e-6);
+        CHECK_NEAR("poly source small-signal phase", t.rows[0][2], 0.0, 1e-6); }
     std::cout << (failures ? "FAILED\n" : "all tests passed\n");
     return failures ? 1 : 0;
 }

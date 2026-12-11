@@ -10,6 +10,7 @@ using Trip = Eigen::Triplet<double>;
 
 namespace {
 constexpr double GMIN = 1e-12;  // shunt conductance on every node: keeps DC matrices non-singular
+double ipow(double v, int p) { double r = 1; while (p-- > 0) r *= v; return r; }
 void put(std::vector<Trip>& t, int r, int c, double v) { if (r > 0 && c > 0) t.emplace_back(r - 1, c - 1, v); }
 }  // namespace
 
@@ -62,6 +63,19 @@ void nl_eval(const Circuit& c, const VectorXd& x, VectorXd& f, SpMat& J) {
             double id = e.val * (ex - 1) + (arg > lim ? e.val * ex * (arg - lim) : 0), g = e.val / e.p2 * ex;
             F(e.n[0], id); F(e.n[1], -id);
             put(jt, e.n[0], e.n[0], g); put(jt, e.n[1], e.n[1], g); put(jt, e.n[0], e.n[1], -g); put(jt, e.n[1], e.n[0], -g);
+        } else if (e.type == 'B') {  // polynomial current source: I = sum k prod V^p, d/dV by the product rule
+            double I = 0;
+            for (auto& mo : e.poly) {
+                double term = mo.k;
+                for (auto& [n, pw] : mo.f) term *= ipow(V(n), pw);
+                I += term;
+                for (size_t i = 0; i < mo.f.size(); i++) {
+                    double g = mo.k * mo.f[i].second * ipow(V(mo.f[i].first), mo.f[i].second - 1);
+                    for (size_t j = 0; j < mo.f.size(); j++) if (j != i) g *= ipow(V(mo.f[j].first), mo.f[j].second);
+                    put(jt, e.n[0], mo.f[i].first, g); put(jt, e.n[1], mo.f[i].first, -g);
+                }
+            }
+            F(e.n[0], I); F(e.n[1], -I);
         } else if (e.type == 'M') {  // square-law NMOS, symmetric: drain is the higher-potential terminal
             int d = e.n[0], gt = e.n[1], s = e.n[2];
             if (V(d) < V(s)) std::swap(d, s);

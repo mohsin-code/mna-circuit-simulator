@@ -4,6 +4,7 @@
 #include <istream>
 #include <string>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 // Time/AC description of an independent source.
@@ -13,15 +14,20 @@ struct Wave {
     bool sine = false;
     double off = 0, amp = 0, freq = 0;
     double at(double t) const;   // value at time t
+    std::vector<double> breaks() const { return pt; }   // times where the slope jumps (PWL corners)
 };
 
-// One circuit element. Types: R C L V I E(VCVS) G(VCCS) D(diode) M(NMOS).
+// One term of a polynomial source: k * prod(V(node)^power).
+struct Mono { double k = 0; std::vector<std::pair<int, int>> f; };
+
+// One circuit element. Types: R C L V I E(VCVS) G(VCCS) D(diode) M(NMOS) B(polynomial current source).
 struct Element {
     char type = 0;
     std::string name;            // lower-case
     std::array<int, 4> n{};      // node ids, 0 = ground
     double val = 0, p2 = 0;      // see README for per-type meaning
     Wave w;
+    std::vector<Mono> poly;      // B elements: I = sum of terms, flowing n[0] -> n[1]
     int br = 0;                  // 1-based branch-current index (V, L, E), set by build()
 };
 
