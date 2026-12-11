@@ -24,5 +24,23 @@ Table dc(const Circuit& c, const Mna& m, const std::string& src, double start, d
 Table ac(const Circuit& c, const Mna& m, const Sweep& s, const std::vector<Probe>& p);   // columns: freq, <label>_mag, <label>_deg
 Table tran(const Circuit& c, const Mna& m, double h, double tstop, bool trapezoidal, const std::vector<Probe>& p);
 std::vector<cd> poles(const Circuit& c, const Mna& m);                          // rad/s, sorted by magnitude
-// PRIMA order-q reduction; compares the reduced and exact AC response of one node. Columns: freq, exact_mag, rom_mag, abs_err.
-Table prima(const Circuit& c, const Mna& m, int q, const Sweep& s, const Probe& out);
+std::vector<cd> poles(const Eigen::MatrixXd& G, const Eigen::MatrixXd& C);      // same, for dense (e.g. reduced) matrices
+
+// ---- model-order reduction ----
+// Orthonormal basis of the Krylov space span{G^-1 b, (G^-1 C) G^-1 b, ...}; may return fewer than q columns.
+Eigen::MatrixXd arnoldi(const SpMat& G, const SpMat& C, const Eigen::VectorXd& b, int q);
+// First K Taylor coefficients of H(s) = l^T (G + sC)^-1 b about s = 0.
+std::vector<double> moments(const SpMat& G, const SpMat& C, const Eigen::VectorXd& b, const Eigen::VectorXd& l, int K);
+
+struct Rom {
+    std::string method;                   // "prima" or "awe"
+    int q = 0;                            // order actually achieved (can be below the request)
+    double ortho_err = 0;                 // ||V^T V - I||_F, PRIMA only (NaN for AWE)
+    std::vector<cd> poles;                // of the reduced model, rad/s
+    bool stable = false;                  // all poles in the open left half plane
+    std::vector<double> m_exact, m_rom;   // first moments of the full and reduced models
+    Table resp;                           // freq, exact_mag, rom_mag, abs_err over the sweep
+};
+// Reduce the response from the AC sources to one probed signal. method: "prima" (congruence projection, Arnoldi basis)
+// or "awe" (Pade [q-1/q] from 2q moments, frequency-scaled; ill-conditioned beyond q of about 8).
+Rom reduce(const Circuit& c, const Mna& m, const std::string& method, int q, const Sweep& s, const Probe& out);

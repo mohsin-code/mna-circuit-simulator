@@ -71,7 +71,7 @@ Circuit parse(std::istream& in) {
         std::string d = lower(t[0]);
         if (d[0] == '.') {
             if (d == ".print") { for (size_t i = 1; i < t.size(); i++) ck.probes.push_back(lower(t[i])); }
-            else if (d == ".op" || d == ".dc" || d == ".ac" || d == ".tran" || d == ".poles" || d == ".prima")
+            else if (d == ".op" || d == ".dc" || d == ".ac" || d == ".tran" || d == ".poles" || d == ".prima" || d == ".reduce")
                 ck.directives.push_back({d.substr(1), std::vector<std::string>(t.begin() + 1, t.end())});
             continue;  // .end and unknown directives are ignored
         }

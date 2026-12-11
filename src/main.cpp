@@ -1,5 +1,6 @@
 // Command-line front end: sim netlist.sp [-o outdir]
 #include <filesystem>
+#include <cstdio>
 #include <fstream>
 #include <iostream>
 
@@ -41,13 +42,24 @@ static void run(const Circuit& c, const Mna& m, const Directive& d, const Sweep*
     } else if (d.kind == "poles") {
         std::cout << "poles (rad/s):\n";
         for (cd s : poles(c, m)) std::cout << "  " << s.real() << (s.imag() < 0 ? " - " : " + ") << std::abs(s.imag()) << "j\n";
-    } else if (d.kind == "prima") {
-        if (a.empty()) throw std::runtime_error(".prima needs: order");
-        if (!last_ac) throw std::runtime_error(".prima needs an .ac line before it to set the frequency range");
-        Table t = prima(c, m, std::stoi(a[0]), *last_ac, resolve(c, c.probes).front());
-        double emax = 0; for (double e : t.column("abs_err")) emax = std::max(emax, e);
-        std::cout << "PRIMA order " << a[0] << ": max |exact - reduced| = " << emax << "\n";
-        write_csv(out / "prima.csv", t);
+    } else if (d.kind == "reduce" || d.kind == "prima") {   // .reduce prima|awe q   (.prima q = .reduce prima q)
+        std::vector<std::string> ra = a;
+        if (d.kind == "prima") ra.insert(ra.begin(), "prima");
+        if (ra.size() < 2) throw std::runtime_error(".reduce needs: prima|awe order");
+        if (!last_ac) throw std::runtime_error(".reduce needs an .ac line before it to set the frequency range");
+        Rom r = reduce(c, m, lower(ra[0]), std::stoi(ra[1]), *last_ac, resolve(c, c.probes).front());
+        std::cout << "reduce " << r.method << ": order " << r.q << " of " << m.n << " unknowns, "
+                  << (r.stable ? "stable" : "UNSTABLE") << " (" << r.poles.size() << " poles)\n";
+        if (r.method == "prima") std::cout << "  orthogonality error ||V'V - I|| = " << r.ortho_err << "\n";
+        for (cd s : r.poles) std::cout << "  pole " << s.real() << (s.imag() < 0 ? " - " : " + ") << std::abs(s.imag()) << "j\n";
+        std::cout << "  moment   exact          reduced        rel.err\n";
+        for (size_t k = 0; k < r.m_exact.size(); k++) {
+            double e = r.m_exact[k], x = r.m_rom[k];
+            std::printf("  m%-6zu %-14.6g %-14.6g %.2e\n", k, e, x, std::abs(e - x) / std::max(std::abs(e), 1e-300));
+        }
+        double emax = 0; for (double e : r.resp.column("abs_err")) emax = std::max(emax, e);
+        std::cout << "  max |exact - reduced| over the sweep = " << emax << "\n";
+        write_csv(out / ("reduce_" + r.method + ".csv"), r.resp);
     }
 }
 
