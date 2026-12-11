@@ -1,0 +1,12 @@
+*.exe
+*.obj
+*.o
+*.pdb
+*.ilk
+build/
+x64/
+.vs/
+*.user
+desktop.ini
+/out/
+*.csv
