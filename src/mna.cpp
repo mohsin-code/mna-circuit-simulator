@@ -25,9 +25,9 @@ Mna build(Circuit& c) {
             case 'R': if (e.val == 0) throw std::runtime_error("zero-ohm resistor " + e.name); two(g, 1 / e.val); break;
             case 'C': two(cc, e.val); break;
             case 'L': case 'V': case 'E':
-                put(g, a, k, 1); put(g, b, k, -1); put(g, k, a, 1); put(g, k, b, -1);
-                if (e.type == 'L') put(cc, k, k, -e.val);
-                if (e.type == 'E') { put(g, k, e.n[2], -e.val); put(g, k, e.n[3], e.val); }  // Va - Vb = gain (Vc - Vd)
+                put(g, a, k, 1); put(g, b, k, -1); put(g, k, a, -1); put(g, k, b, 1);   // branch row is -(Va - Vb ...) = ...: antisymmetric incidence
+                if (e.type == 'L') put(cc, k, k, e.val);
+                if (e.type == 'E') { put(g, k, e.n[2], e.val); put(g, k, e.n[3], -e.val); }  // Va - Vb = gain (Vc - Vd)
                 break;
             case 'G':  // current gm (Vc - Vd) flows a -> b through the source
                 put(g, a, e.n[2], e.val); put(g, a, e.n[3], -e.val); put(g, b, e.n[2], -e.val); put(g, b, e.n[3], e.val); break;
@@ -44,7 +44,7 @@ VectorXd sources(const Circuit& c, Src mode, double t) {
     for (auto& e : c.elems) {
         if (e.type != 'V' && e.type != 'I') continue;
         double v = mode == Src::AC ? e.w.ac : mode == Src::Time ? e.w.at(t) : e.w.at(0);
-        if (e.type == 'V') b(c.nodes + e.br - 1) = v;
+        if (e.type == 'V') b(c.nodes + e.br - 1) = -v;   // branch row carries the negated KVL equation
         else { if (e.n[0] > 0) b(e.n[0] - 1) -= v; if (e.n[1] > 0) b(e.n[1] - 1) += v; }  // I flows n0 -> n1 through the source
     }
     return b;

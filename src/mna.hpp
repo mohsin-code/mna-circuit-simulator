@@ -1,5 +1,7 @@
 // Modified Nodal Analysis: matrix stamping, source vectors, nonlinear devices, Newton solver.
 //   (G + sC) x + f(x) = b      x = [node voltages ; branch currents of V, L, E elements]
+// Branch rows are stored negated, so G has an antisymmetric incidence block and G + G^T is positive
+// semi-definite for RLC networks. That is the form PRIMA's passivity/stability guarantee needs.
 #pragma once
 #include <Eigen/Sparse>
 #include <Eigen/SparseLU>
