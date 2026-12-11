@@ -28,6 +28,8 @@ static double at(const Table& t, const std::string& col, double x0, const std::s
     return ys[best];
 }
 
+static double max_err(const Rom& r) { double e = 0; for (double v : r.resp.column("abs_err")) e = std::max(e, v); return e; }
+
 int main() {
     {   Sim s("V1 in 0 DC 10\nR1 in out 1k\nR2 out 0 3k\n");
         CHECK_NEAR("divider", s.v(op(s.c, s.m), "out"), 7.5, 1e-6); }
@@ -80,17 +82,43 @@ int main() {
     {   Sim s("V1 in 0 DC 0\nR1 in d 1k\nD1 d 0 1e-14 0.026\n");                     // diode sweep warm-starts Newton
         Table t = dc(s.c, s.m, "v1", 0, 5, 0.5, resolve(s.c, {"v(d)"}));
         CHECK_NEAR("diode sweep at 5 V", t.rows.back()[1], 0.7, 0.1); }
+    {   Sim s("V1 in 0 AC 1\nR1 in out 1k\nC1 out 0 1u\n");                          // one RC section: H = 1/(1 + s RC)
+        Sweep sw{"dec", 10, 1, 1e5};
+        auto out = resolve(s.c, {"v(out)"}).front();
+        Rom r = reduce(s.c, s.m, "awe", 1, sw, out);
+        CHECK_NEAR("AWE q=1 pole", (r.poles[0].real() + 1000.0) / 1000.0, 0, 1e-9);
+        CHECK_NEAR("AWE q=1 response", max_err(r), 0, 1e-12);
+        CHECK_NEAR("AWE q=1 stable", r.stable, 1, 0);
+        Rom r2 = reduce(s.c, s.m, "awe", 2, sw, out);                                // rank-deficient Hankel: order drops, no NaN
+        CHECK_NEAR("AWE q=2 on a 1-pole circuit drops to q=1", r2.q, 1, 0);
+        CHECK_NEAR("AWE rank-deficient response is finite", max_err(r2), 0, 1e-12); }
+    {   Sim s("V1 in 0 AC 1\nR1 in a 1k\nC1 a 0 1u\nR2 a out 1k\nC2 out 0 1u\n");     // two equal RC stages: s = -(3 +- sqrt5)/(2RC)
+        Rom r = reduce(s.c, s.m, "awe", 2, {"dec", 10, 1, 1e5}, resolve(s.c, {"v(out)"}).front());
+        CHECK_NEAR("AWE q=2 slow pole", r.poles[0].real(), -(3 - std::sqrt(5.0)) / 2e-3, 1e-5);
+        CHECK_NEAR("AWE q=2 fast pole", r.poles[1].real(), -(3 + std::sqrt(5.0)) / 2e-3, 1e-5);
+        CHECK_NEAR("AWE q=2 response", max_err(r), 0, 1e-9); }
     {   std::ostringstream n;                                                            // 6-stage RC ladder
         n << "V1 n0 0 AC 1\n";
         for (int i = 1; i <= 6; i++) n << "R" << i << " n" << i - 1 << " n" << i << " 1k\nC" << i << " n" << i << " 0 1n\n";
         Sim s(n.str());
-        Table t = prima(s.c, s.m, 20, {"dec", 10, 1e3, 1e8}, resolve(s.c, {"v(n6)"}).front());
-        double emax = 0; for (double e : t.column("abs_err")) emax = std::max(emax, e);
-        CHECK_NEAR("PRIMA full order equals exact", emax, 0, 1e-9);
-        Table t3 = prima(s.c, s.m, 3, {"dec", 10, 1e3, 1e8}, resolve(s.c, {"v(n6)"}).front());
-        double e3 = 0; for (double e : t3.column("abs_err")) e3 = std::max(e3, e);
-        CHECK_NEAR("PRIMA order 3 is a good approximation", e3, 0, 0.15);
-        for (auto& pole : poles(s.c, s.m)) if (pole.real() >= 0) { failures++; std::cout << "FAIL unstable pole\n"; } }
+        Sweep sw{"dec", 10, 1e3, 1e8};
+        auto out = resolve(s.c, {"v(n6)"}).front();
+        Rom p3 = reduce(s.c, s.m, "prima", 3, sw, out);
+        CHECK_NEAR("PRIMA q=3 orthogonality error", p3.ortho_err, 0, 1e-12);
+        CHECK_NEAR("PRIMA q=3 ROM is stable", p3.stable, 1, 0);
+        double mm = 0; for (int k = 0; k < 3; k++) mm = std::max(mm, std::abs(p3.m_exact[k] - p3.m_rom[k]) / std::abs(p3.m_exact[k]));
+        CHECK_NEAR("PRIMA q=3 matches the first 3 moments", mm, 0, 1e-8);
+        CHECK_NEAR("PRIMA q=3 is a good approximation", max_err(p3), 0, 0.15);
+        Rom p6 = reduce(s.c, s.m, "prima", 20, sw, out);                             // full order: Krylov space is exhausted at 6
+        CHECK_NEAR("PRIMA full order equals exact", max_err(p6), 0, 1e-9);
+        auto full = poles(s.c, s.m);
+        double pe = 0; for (size_t i = 0; i < full.size(); i++) pe = std::max(pe, std::abs(full[i] - p6.poles[i]) / std::abs(full[i]));
+        CHECK_NEAR("PRIMA full-order poles equal circuit poles", pe, 0, 1e-8);
+        Rom a3 = reduce(s.c, s.m, "awe", 3, sw, out);
+        double am = 0; for (int k = 0; k < 6; k++) am = std::max(am, std::abs(a3.m_exact[k] - a3.m_rom[k]) / std::abs(a3.m_exact[k]));
+        CHECK_NEAR("AWE q=3 matches 2q = 6 moments", am, 0, 1e-6);
+        CHECK_NEAR("AWE q=3 poles are stable", a3.stable, 1, 0);
+        for (auto& pole : full) if (pole.real() >= 0) { failures++; std::cout << "FAIL unstable circuit pole\n"; } }
     {   std::ostringstream n;                                                            // 1000-stage ladder: sparse solve
         n << "V1 n0 0 DC 1\n";
         for (int i = 1; i <= 1000; i++) n << "R" << i << " n" << i - 1 << " n" << i << " 1\nC" << i << " n" << i << " 0 1p\n";
