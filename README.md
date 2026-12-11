@@ -11,7 +11,7 @@ A small SPICE-style circuit simulator in C++20, built on Modified Nodal Analysis
   - `.ac` linear or per-decade sweep. Nonlinear devices are linearized at the operating point.
   - `.tran` backward Euler or trapezoidal. Linear circuits are factored once.
   - `.poles` from the generalized eigenproblem
-  - `.prima` PRIMA model-order reduction, compared against the exact response
+  - `.reduce prima|awe q` model-order reduction (`.prima q` is shorthand for `.reduce prima q`). Reports the order reached, the reduced model's poles with a stable/unstable verdict, exact versus reduced moments, and for PRIMA the orthogonality error of the projection basis. Writes the exact and reduced responses to CSV.
 - **Netlist:** named nodes (`0` or `gnd` is ground), SPICE unit suffixes (`k`, `Meg`, `u`, `pF`, ...), `.print v(node) i(vsource)` probes, `*` comments.
 - **Sparse:** all solves use `Eigen::SparseLU`. A 1000-stage RC ladder is part of the test suite.
 
@@ -37,7 +37,7 @@ g++ -std=c++20 -O2 -I<eigen> -Isrc src/*.cpp -o sim
 sim netlist.sp [-o outdir]
 ```
 
-Each analysis in the netlist runs in order. Results go to CSV files in `outdir` (`ac.csv`, `dc.csv`, `tran.csv`, `prima.csv`). Operating points and poles print to the terminal. With no analysis directive, `.op` runs.
+Each analysis in the netlist runs in order. Results go to CSV files in `outdir` (`ac.csv`, `dc.csv`, `tran.csv`, `reduce_prima.csv`, `reduce_awe.csv`). Operating points and poles print to the terminal. With no analysis directive, `.op` runs.
 
 ```
 sim examples/rc_lowpass.sp -o out
@@ -60,7 +60,8 @@ M1 drain gate source beta Vt  * NMOS: cutoff, triode, saturation; drain/source s
 .ac dec 20 1 100k             * or: .ac lin 100 1k 10k
 .tran 1u 5m [be|tr]           * step stop; default trapezoidal
 .poles
-.prima 4                      * needs an .ac line before it for the frequency range; reduces to order 4
+.reduce prima 4              * model reduction to order 4; needs an .ac line before it for the frequency range
+.reduce awe 3                * AWE: Pade [2/3] from 6 moments; also .prima 4 as shorthand
 .print v(out) i(v1)           * signals written to the CSV files
 ```
 
@@ -70,18 +71,20 @@ M1 drain gate source beta Vt  * NMOS: cutoff, triode, saturation; drain/source s
 |---|---|
 | `src/netlist.*` | Netlist data model, value parsing, parser |
 | `src/mna.*` | MNA stamping, source vectors, nonlinear device models, Newton solver |
-| `src/analysis.*` | `op`, `dc`, `ac`, `tran`, `poles`, `prima`. These return data and do no I/O. |
+| `src/analysis.*` | `op`, `dc`, `ac`, `tran`, `poles`, `arnoldi`, `moments`, `reduce` (PRIMA and AWE). These return data and do no I/O. |
 | `src/main.cpp` | Command line, CSV output |
 | `tests/test_sim.cpp` | Tests with inline netlists, each checked against a hand-derived answer |
 | `examples/` | Four small demo netlists |
 
 ## Tests
 
-`ctest` runs 25 checks, including: resistor divider, VCCS/VCVS, op-amp with finite gain, diode and NMOS (triode and saturation) operating points, small-signal gain of an NMOS amplifier, RC pole, series-RLC resonance (Q), RC -3 dB corner, RC ramp response (e^-1) with backward Euler at first order and trapezoidal at second order, sine steady-state amplitude, `.dc` sweeps, PRIMA matching the exact response at full order, and a 1000-stage sparse ladder.
+`ctest` runs 39 checks, including: resistor divider, VCCS/VCVS, op-amp with finite gain, diode and NMOS (triode and saturation) operating points, small-signal gain of an NMOS amplifier, RC pole, series-RLC resonance (Q), RC -3 dB corner, RC ramp response (e^-1) with backward Euler at first order and trapezoidal at second order, sine steady-state amplitude, `.dc` sweeps, AWE poles and response on one- and two-pole RC circuits (including the rank-deficient case), PRIMA orthogonality, stability, moment matching and exactness at full order, AWE matching 2q moments, and a 1000-stage sparse ladder.
 
 ## Limits
 
 - Fixed time step in `.tran` (no adaptive step control).
 - `.poles` and `.prima` use dense linear algebra, which is fine up to a few thousand unknowns.
 - The NMOS model has no channel-length modulation or body effect.
-- `.prima` reduces the response of the first probed node.
+- `.reduce` reduces the response of the first probed node.
+- AWE is ill-conditioned for large orders (keep q below about 8). PRIMA has no such limit and keeps the reduced model passive.
+- The stability guarantee for PRIMA holds for RLC networks. Circuits with controlled sources or linearized devices can have unstable reduced models.
