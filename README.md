@@ -1,0 +1,87 @@
+# mna-sim
+
+A small SPICE-style circuit simulator in C++20, built on Modified Nodal Analysis (MNA) with sparse linear algebra ([Eigen](https://eigen.tuxfamily.org/)). It reads a netlist and runs DC, AC, transient, pole and model-order-reduction analyses.
+
+## Features
+
+- **Elements:** resistor, capacitor, inductor, independent V/I sources (`DC`, `AC`, `SIN`, `PWL`), VCVS, VCCS, diode, NMOS (square-law).
+- **Analyses:**
+  - `.op` DC operating point (damped Newton-Raphson for nonlinear circuits)
+  - `.dc` source sweep, warm-starting Newton from the previous point
+  - `.ac` linear or per-decade sweep. Nonlinear devices are linearized at the operating point.
+  - `.tran` backward Euler or trapezoidal. Linear circuits are factored once.
+  - `.poles` from the generalized eigenproblem
+  - `.prima` PRIMA model-order reduction, compared against the exact response
+- **Netlist:** named nodes (`0` or `gnd` is ground), SPICE unit suffixes (`k`, `Meg`, `u`, `pF`, ...), `.print v(node) i(vsource)` probes, `*` comments.
+- **Sparse:** all solves use `Eigen::SparseLU`. A 1000-stage RC ladder is part of the test suite.
+
+## Build
+
+Needs a C++20 compiler and Eigen 3.3+ (`apt install libeigen3-dev`, `brew install eigen`, or point `-DEIGEN3_INCLUDE_DIR` at the headers).
+
+```
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build
+ctest --test-dir build --output-on-failure
+```
+
+Without CMake:
+
+```
+g++ -std=c++20 -O2 -I<eigen> -Isrc src/*.cpp -o sim
+```
+
+## Usage
+
+```
+sim netlist.sp [-o outdir]
+```
+
+Each analysis in the netlist runs in order. Results go to CSV files in `outdir` (`ac.csv`, `dc.csv`, `tran.csv`, `prima.csv`). Operating points and poles print to the terminal. With no analysis directive, `.op` runs.
+
+```
+sim examples/rc_lowpass.sp -o out
+sim examples/diode_rectifier.sp -o out
+```
+
+## Netlist reference
+
+```
+R1 in out 1k                  * R, C, L:  name n1 n2 value
+V1 in 0 DC 1 AC 1             * sources: DC x, AC x, SIN(offset amp freq), PWL(t1 v1 t2 v2 ...)
+I1 0 n 1m                     * current flows n1 -> n2 through the source
+E1 out 0 inp inn 1e5          * VCVS: out+ out- ctrl+ ctrl- gain
+G1 out 0 inp inn 2m           * VCCS: out+ out- ctrl+ ctrl- gm  (gm*(Vc+ - Vc-) flows out+ -> out-)
+D1 anode cathode [Is [nVt]]   * defaults 1e-14, 0.026
+M1 drain gate source beta Vt  * NMOS: cutoff, triode, saturation; drain/source swap if Vds < 0
+
+.op
+.dc vin 0 3 0.1               * sweep a V or I source
+.ac dec 20 1 100k             * or: .ac lin 100 1k 10k
+.tran 1u 5m [be|tr]           * step stop; default trapezoidal
+.poles
+.prima 4                      * needs an .ac line before it for the frequency range; reduces to order 4
+.print v(out) i(v1)           * signals written to the CSV files
+```
+
+## Layout
+
+| File | Role |
+|---|---|
+| `src/netlist.*` | Netlist data model, value parsing, parser |
+| `src/mna.*` | MNA stamping, source vectors, nonlinear device models, Newton solver |
+| `src/analysis.*` | `op`, `dc`, `ac`, `tran`, `poles`, `prima`. These return data and do no I/O. |
+| `src/main.cpp` | Command line, CSV output |
+| `tests/test_sim.cpp` | Tests with inline netlists, each checked against a hand-derived answer |
+| `examples/` | Four small demo netlists |
+
+## Tests
+
+`ctest` runs 25 checks, including: resistor divider, VCCS/VCVS, op-amp with finite gain, diode and NMOS (triode and saturation) operating points, small-signal gain of an NMOS amplifier, RC pole, series-RLC resonance (Q), RC -3 dB corner, RC ramp response (e^-1) with backward Euler at first order and trapezoidal at second order, sine steady-state amplitude, `.dc` sweeps, PRIMA matching the exact response at full order, and a 1000-stage sparse ladder.
+
+## Limits
+
+- Fixed time step in `.tran` (no adaptive step control).
+- `.poles` and `.prima` use dense linear algebra, which is fine up to a few thousand unknowns.
+- The NMOS model has no channel-length modulation or body effect.
+- `.prima` reduces the response of the first probed node.
