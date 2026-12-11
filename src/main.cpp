@@ -42,6 +42,16 @@ static void run(const Circuit& c, const Mna& m, const Directive& d, const Sweep*
     } else if (d.kind == "poles") {
         std::cout << "poles (rad/s):\n";
         for (cd s : poles(c, m)) std::cout << "  " << s.real() << (s.imag() < 0 ? " - " : " + ") << std::abs(s.imag()) << "j\n";
+    } else if (d.kind == "stats") {
+        LuStats s = lu_stats(c, m);
+        std::printf("unknowns        %d (%d nodes + %d branch currents)\n", s.n, s.nodes, s.branches);
+        std::printf("nnz(G) %ld, nnz(C) %ld, nnz(G+C) %ld   density %.4f%%\n", s.nnzG, s.nnzC, s.nnzA, 100.0 * s.nnzA / ((double)s.n * s.n));
+        std::printf("ordering        COLAMD (Eigen::SparseLU default)\n");
+        if (s.nnzL >= 0) std::printf("nnz(L) %ld, nnz(U) %ld   fill-in (L+U)/A = %.2f\n", s.nnzL, s.nnzU, double(s.nnzL + s.nnzU) / s.nnzA);
+        else std::printf("nnz(L), nnz(U) n/a (needs Eigen >= 3.4.90)\n");
+        std::printf("sparse LU       factor %.3f ms, solve %.4f ms\n", s.t_factor_ms, s.t_solve_ms);
+        if (s.t_dense_ms >= 0) std::printf("dense LU        factor %.3f ms (sparse is %.1fx faster)\n", s.t_dense_ms, s.t_dense_ms / std::max(s.t_factor_ms, 1e-9));
+        else std::printf("dense LU        skipped (n > 2000)\n");
     } else if (d.kind == "reduce" || d.kind == "prima") {   // .reduce prima|awe q   (.prima q = .reduce prima q)
         std::vector<std::string> ra = a;
         if (d.kind == "prima") ra.insert(ra.begin(), "prima");

@@ -26,6 +26,16 @@ Table tran(const Circuit& c, const Mna& m, double h, double tstop, bool trapezoi
 std::vector<cd> poles(const Circuit& c, const Mna& m);                          // rad/s, sorted by magnitude
 std::vector<cd> poles(const Eigen::MatrixXd& G, const Eigen::MatrixXd& C);      // same, for dense (e.g. reduced) matrices
 
+// ---- sparse-solver statistics ----
+struct LuStats {
+    int n = 0, nodes = 0, branches = 0;
+    long nnzG = 0, nnzC = 0, nnzA = 0;      // A = G + C
+    long nnzL = -1, nnzU = -1;               // -1 when this Eigen version does not expose them
+    double t_factor_ms = 0, t_solve_ms = 0;  // SparseLU analyze+factorize, mean of 10 solves
+    double t_dense_ms = -1;                  // dense PartialPivLU factorization, -1 when n is too large to bother
+};
+LuStats lu_stats(const Circuit& c, const Mna& m);
+
 // ---- model-order reduction ----
 // Orthonormal basis of the Krylov space span{G^-1 b, (G^-1 C) G^-1 b, ...}; may return fewer than q columns.
 Eigen::MatrixXd arnoldi(const SpMat& G, const SpMat& C, const Eigen::VectorXd& b, int q);

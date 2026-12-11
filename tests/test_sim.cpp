@@ -130,6 +130,17 @@ int main() {
     {   bool threw = false;
         try { Sim s("V1 a 0 DC 1\nV2 a 0 DC 2\n"); op(s.c, s.m); } catch (...) { threw = true; }
         CHECK_NEAR("conflicting sources are reported", threw, 1, 0); }
+    {   std::ostringstream n;                                                            // tridiagonal ladder: no fill-in
+        n << "V1 n0 0 DC 1\n";
+        for (int i = 1; i <= 1000; i++) n << "R" << i << " n" << i - 1 << " n" << i << " 1\nC" << i << " n" << i << " 0 1p\n";
+        n << "RL n1000 0 1000\n";
+        Sim s(n.str());
+        LuStats st = lu_stats(s.c, s.m);
+        CHECK_NEAR("stats: unknowns", st.n, 1002, 0);
+        CHECK_NEAR("stats: nnz(G) of a tridiagonal ladder + source", st.nnzG, 3 * 1001 - 2 + 2, 0);
+        CHECK_NEAR("stats: nnz(C)", st.nnzC, 1000, 0);
+        if (st.nnzL >= 0) CHECK_NEAR("stats: LU has almost no fill-in", st.nnzL + st.nnzU <= 2 * st.nnzA + st.n, 1, 0);
+        CHECK_NEAR("stats: timings are measured", st.t_factor_ms > 0 && st.t_dense_ms > 0, 1, 0); }
     {   Sim s("V1 a 0 DC 2\nB1 0 out poly 1m a^2\nR1 out 0 1k\n");                    // current 1m*Va^2 = 4 mA into out
         CHECK_NEAR("poly source drives a load", s.v(op(s.c, s.m), "out"), 4.0, 1e-6); }
     {   Sim s("I1 0 a 8m\nB1 a 0 poly 1m a^3\n");                                      // 8 mA = 1m * Va^3  ->  Va = 2
