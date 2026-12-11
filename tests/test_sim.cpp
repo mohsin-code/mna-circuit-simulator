@@ -141,6 +141,37 @@ int main() {
         CHECK_NEAR("stats: nnz(C)", st.nnzC, 1000, 0);
         if (st.nnzL >= 0) CHECK_NEAR("stats: LU has almost no fill-in", st.nnzL + st.nnzU <= 2 * st.nnzA + st.n, 1, 0);
         CHECK_NEAR("stats: timings are measured", st.t_factor_ms > 0 && st.t_dense_ms > 0, 1, 0); }
+    {   Sim s("V1 in 0 PWL(0 0 1n 1 1 1)\nR1 in out 1k\nC1 out 0 1u\n");               // step at t=0: v(t) = 1 - exp(-t/RC)
+        auto p = resolve(s.c, {"v(out)"});
+        TranOpts o; o.h = 20e-6; o.tstop = 3e-3; o.adapt = true; TranStats st;
+        Table ad = tran(s.c, s.m, o, p, &st);
+        CHECK_NEAR("adaptive: RC step at t = RC", at(ad, "v(out)", 1e-3, "time"), 1 - std::exp(-1.0), 1e-3);
+        CHECK_NEAR("adaptive: far fewer steps than a fine fixed grid", st.accepted < 200, 1, 0);
+        CHECK_NEAR("adaptive: LU reused between steps", st.factorizations < st.accepted / 3, 1, 0);
+        o.raw = true; Table rw = tran(s.c, s.m, o, p);
+        bool inc = true; for (size_t i = 1; i < rw.rows.size(); i++) inc = inc && rw.rows[i][0] > rw.rows[i - 1][0];
+        CHECK_NEAR("adaptive: raw times strictly increase", inc, 1, 0);
+        CHECK_NEAR("adaptive: raw output ends exactly at tstop", rw.rows.back()[0], 3e-3, 1e-15); }
+    {   Sim s("V1 in 0 PWL(0 0 0.37m 0 0.371m 1 1 1)\nR1 in out 1k\nC1 out 0 1u\n");   // corner at 0.37 ms
+        auto p = resolve(s.c, {"v(out)"});
+        TranOpts o; o.h = 50e-6; o.tstop = 2e-3; o.adapt = true; o.raw = true;
+        Table rw = tran(s.c, s.m, o, p);
+        double best = 1; for (auto& r : rw.rows) best = std::min(best, std::abs(r[0] - 0.37e-3));
+        CHECK_NEAR("adaptive: a step lands exactly on the PWL corner", best, 0, 1e-15);
+        Table fx = tran(s.c, s.m, 1e-6, 2e-3, true, p);                               // reference: fine fixed step
+        o.raw = false; Table ad = tran(s.c, s.m, o, p);
+        double d = 0; for (double t0 : {0.5e-3, 1e-3, 1.5e-3}) d = std::max(d, std::abs(at(ad, "v(out)", t0, "time") - at(fx, "v(out)", t0, "time")));
+        CHECK_NEAR("adaptive matches a fine fixed-step run", d, 0, 2e-3); }
+    {   Sim s("V1 in 0 SIN(0 1 1k)\nR1 in out 1k\nC1 out 0 159.155n\n");              // steady-state amplitude 1/sqrt(2)
+        TranOpts o; o.h = 20e-6; o.tstop = 10e-3; o.adapt = true;
+        Table t = tran(s.c, s.m, o, resolve(s.c, {"v(out)"}));
+        double peak = 0; for (auto& r : t.rows) if (r[0] > 8e-3) peak = std::max(peak, r[1]);
+        CHECK_NEAR("adaptive: SIN steady-state amplitude", peak, std::sqrt(0.5), 3e-3); }
+    {   Sim s("V1 in 0 SIN(0 5 1k)\nD1 in out 1e-14 0.026\nC1 out 0 10u\nR1 out 0 1k\n");   // nonlinear: rectifier
+        TranOpts o; o.h = 20e-6; o.tstop = 5e-3; o.adapt = true;
+        Table t = tran(s.c, s.m, o, resolve(s.c, {"v(out)"}));
+        double peak = 0; for (auto& r : t.rows) peak = std::max(peak, r[1]);
+        CHECK_NEAR("adaptive: rectifier peak is Vpk minus a diode drop", peak, 4.3, 0.15); }
     {   Sim s("V1 a 0 DC 2\nB1 0 out poly 1m a^2\nR1 out 0 1k\n");                    // current 1m*Va^2 = 4 mA into out
         CHECK_NEAR("poly source drives a load", s.v(op(s.c, s.m), "out"), 4.0, 1e-6); }
     {   Sim s("I1 0 a 8m\nB1 a 0 poly 1m a^3\n");                                      // 8 mA = 1m * Va^3  ->  Va = 2

@@ -36,9 +36,22 @@ static void run(const Circuit& c, const Mna& m, const Directive& d, const Sweep*
     } else if (d.kind == "ac") {
         write_csv(out / "ac.csv", ac(c, m, ac_sweep(a), resolve(c, c.probes)));
     } else if (d.kind == "tran") {
-        if (a.size() < 2) throw std::runtime_error(".tran needs: step stop [be|tr]");
-        bool trap = a.size() < 3 || lower(a[2]) != "be";
-        write_csv(out / "tran.csv", tran(c, m, parse_value(a[0]), parse_value(a[1]), trap, resolve(c, c.probes)));
+        if (a.size() < 2) throw std::runtime_error(".tran needs: step stop [be|tr] [adapt [reltol=x] [abstol=x] [raw]]");
+        TranOpts o; o.h = parse_value(a[0]); o.tstop = parse_value(a[1]);
+        for (size_t i = 2; i < a.size(); i++) {
+            std::string k = lower(a[i]);
+            if (k == "be") o.trap = false;
+            else if (k == "tr") o.trap = true;
+            else if (k == "adapt") o.adapt = true;
+            else if (k == "raw") o.raw = true;
+            else if (k.rfind("reltol=", 0) == 0) o.reltol = parse_value(k.substr(7));
+            else if (k.rfind("abstol=", 0) == 0) o.abstol = parse_value(k.substr(7));
+            else throw std::runtime_error(".tran: unknown option " + a[i]);
+        }
+        TranStats st;
+        Table t = tran(c, m, o, resolve(c, c.probes), &st);
+        if (o.adapt) std::cout << "adaptive .tran: " << st.accepted << " accepted, " << st.rejected << " rejected steps, " << st.factorizations << " factorizations\n";
+        write_csv(out / "tran.csv", t);
     } else if (d.kind == "poles") {
         std::cout << "poles (rad/s):\n";
         for (cd s : poles(c, m)) std::cout << "  " << s.real() << (s.imag() < 0 ? " - " : " + ") << std::abs(s.imag()) << "j\n";

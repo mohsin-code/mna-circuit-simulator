@@ -22,7 +22,16 @@ struct Sweep { std::string kind = "lin"; int n = 1; double f1 = 0, f2 = 0; };   
 Eigen::VectorXd op(const Circuit& c, const Mna& m);                              // DC operating point (full solution)
 Table dc(const Circuit& c, const Mna& m, const std::string& src, double start, double stop, double step, const std::vector<Probe>& p);
 Table ac(const Circuit& c, const Mna& m, const Sweep& s, const std::vector<Probe>& p);   // columns: freq, <label>_mag, <label>_deg
-Table tran(const Circuit& c, const Mna& m, double h, double tstop, bool trapezoidal, const std::vector<Probe>& p);
+struct TranOpts {
+    double h = 0, tstop = 0;              // h: fixed step, or the output grid and maximum step when adaptive
+    bool trap = true;                     // trapezoidal (true) or backward Euler
+    bool adapt = false;                   // local-truncation-error step control, lands on PWL corners
+    bool raw = false;                     // adaptive only: return the accepted points instead of the k*h grid
+    double reltol = 1e-3, abstol = 1e-6;
+};
+struct TranStats { int accepted = 0, rejected = 0, factorizations = 0; };
+Table tran(const Circuit& c, const Mna& m, const TranOpts& o, const std::vector<Probe>& p, TranStats* stats = nullptr);
+Table tran(const Circuit& c, const Mna& m, double h, double tstop, bool trapezoidal, const std::vector<Probe>& p);   // fixed step
 std::vector<cd> poles(const Circuit& c, const Mna& m);                          // rad/s, sorted by magnitude
 std::vector<cd> poles(const Eigen::MatrixXd& G, const Eigen::MatrixXd& C);      // same, for dense (e.g. reduced) matrices
 
