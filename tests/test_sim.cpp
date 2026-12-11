@@ -1,0 +1,107 @@
+// Self-contained tests: every circuit is an inline netlist with an analytically known answer.
+#include <cmath>
+#include <iostream>
+#include <numbers>
+#include <sstream>
+
+#include "analysis.hpp"
+
+static int failures = 0;
+#define CHECK_NEAR(name, got, want, tol)                                                          \
+    do {                                                                                          \
+        double g_ = (got), w_ = (want);                                                           \
+        bool ok_ = std::abs(g_ - w_) <= (tol);                                                    \
+        std::cout << (ok_ ? "PASS " : "FAIL ") << name << "  got " << g_ << "  want " << w_ << "\n"; \
+        if (!ok_) failures++;                                                                     \
+    } while (0)
+
+struct Sim {
+    Circuit c; Mna m;
+    explicit Sim(const std::string& text) { std::istringstream is(text); c = parse(is); m = build(c); }
+    double v(const Eigen::VectorXd& x, const std::string& node) const { return x(c.id.at(node) - 1); }
+};
+
+static double at(const Table& t, const std::string& col, double x0, const std::string& xcol) {  // value of col where xcol is closest to x0
+    auto xs = t.column(xcol), ys = t.column(col);
+    size_t best = 0;
+    for (size_t i = 0; i < xs.size(); i++) if (std::abs(xs[i] - x0) < std::abs(xs[best] - x0)) best = i;
+    return ys[best];
+}
+
+int main() {
+    {   Sim s("V1 in 0 DC 10\nR1 in out 1k\nR2 out 0 3k\n");
+        CHECK_NEAR("divider", s.v(op(s.c, s.m), "out"), 7.5, 1e-6); }
+    {   Sim s("V1 c 0 DC 1.5\nG1 out 0 c 0 2m\nR1 out 0 1k\n");                     // VCCS: -gm*Vc*R
+        CHECK_NEAR("VCCS", s.v(op(s.c, s.m), "out"), -3.0, 1e-6); }
+    {   Sim s("V1 in 0 DC 0.3\nE1 out 0 in 0 5\nRL out 0 1k\n");                       // VCVS gain
+        CHECK_NEAR("VCVS gain", s.v(op(s.c, s.m), "out"), 1.5, 1e-6); }
+    {   Sim s("V1 in 0 DC 1\nRin in n 2k\nRf n out 20k\nE1 out 0 0 n 1e5\n");          // inverting amp, finite gain
+        CHECK_NEAR("op-amp (VCVS)", s.v(op(s.c, s.m), "out"), -10.0 / (1 + 11.0 / 1e5), 1e-6); }
+    {   Sim s("V1 in 0 DC 5\nR1 in d 1k\nD1 d 0 1e-14 0.026\n");                       // diode KCL residual
+        double vd = s.v(op(s.c, s.m), "d");
+        CHECK_NEAR("diode KCL residual", (5 - vd) / 1e3 - 1e-14 * (std::exp(vd / 0.026) - 1), 0, 1e-9);
+        CHECK_NEAR("diode drop ~0.7 V", vd, 0.7, 0.1); }
+    {   Sim s("Vdd d 0 DC 1.8\nVg g 0 DC 1.8\nRd d out 2k\nM1 out g 0 2m 0.4\n");     // triode: 2v^2 - 6.6v + 1.8 = 0
+        CHECK_NEAR("NMOS triode", s.v(op(s.c, s.m), "out"), 0.3, 1e-6); }
+    {   Sim s("Vdd d 0 DC 3\nVg g 0 DC 1\nRd d out 10k\nM1 out g 0 1m 0.5\n");        // saturation: 3 - 10k*0.5m*0.25
+        CHECK_NEAR("NMOS saturation", s.v(op(s.c, s.m), "out"), 1.75, 1e-6); }
+    {   Sim s("Vdd d 0 DC 3\nVg g 0 DC 1 AC 1\nRd d out 10k\nM1 out g 0 1m 0.5\n");   // small-signal gain = -gm Rd = -5
+        Sweep sw{"lin", 1, 1e3, 1e3};
+        Table t = ac(s.c, s.m, sw, resolve(s.c, {"v(out)"}));
+        CHECK_NEAR("linearised AC gain", t.rows[0][1], 5.0, 1e-6);
+        CHECK_NEAR("linearised AC phase", std::abs(t.rows[0][2]), 180.0, 1e-6); }
+    {   Sim s("V1 in 0 DC 1\nR1 in out 2k\nC1 out 0 0.5u\n");                          // pole = -1/RC
+        auto p = poles(s.c, s.m);
+        CHECK_NEAR("RC pole", p.front().real(), -1000.0, 1e-3); }
+    {   Sim s("V1 in 0 AC 1\nR1 in a 10\nL1 a out 1m\nC1 out 0 1u\n");               // |H(j w0)| = Q = sqrt(L/C)/R
+        double f0 = 1 / (2 * std::numbers::pi * std::sqrt(1e-3 * 1e-6));
+        Table t = ac(s.c, s.m, {"lin", 1, f0, f0}, resolve(s.c, {"v(out)"}));
+        CHECK_NEAR("series RLC resonance Q", t.rows[0][1], std::sqrt(1e-3 / 1e-6) / 10, 1e-6); }
+    {   Sim s("V1 in 0 AC 1\nR1 in out 1k\nC1 out 0 1u\n");                          // -3 dB at f = 1/(2 pi R C)
+        double fc = 1 / (2 * std::numbers::pi * 1e3 * 1e-6);
+        Table t = ac(s.c, s.m, {"dec", 20, 1, 1e4}, resolve(s.c, {"v(out)"}));
+        CHECK_NEAR("RC low-pass at corner", at(t, "v(out)_mag", fc, "freq"), std::sqrt(0.5), 2e-2); }
+    {   Sim s("V1 in 0 PWL(0 0 1m 1 1 1)\nR1 in out 1k\nC1 out 0 1u\n");             // ramp response at t = RC is e^-1
+        auto p = resolve(s.c, {"v(out)"});
+        Table be = tran(s.c, s.m, 10e-6, 3e-3, false, p), tr = tran(s.c, s.m, 10e-6, 3e-3, true, p);
+        CHECK_NEAR("BE ramp response", at(be, "v(out)", 1e-3, "time"), std::exp(-1.0), 3e-3);
+        CHECK_NEAR("TR ramp response", at(tr, "v(out)", 1e-3, "time"), std::exp(-1.0), 1e-5);
+        double e1 = std::abs(at(be, "v(out)", 1e-3, "time") - std::exp(-1.0));
+        Table be2 = tran(s.c, s.m, 5e-6, 3e-3, false, p);
+        CHECK_NEAR("BE is first order (error halves)", std::abs(at(be2, "v(out)", 1e-3, "time") - std::exp(-1.0)) / e1, 0.5, 0.05); }
+    {   Sim s("V1 in 0 SIN(0 1 1k)\nR1 in out 1k\nC1 out 0 159.155n\n");              // steady-state amplitude 1/sqrt(2)
+        Table t = tran(s.c, s.m, 2e-6, 10e-3, true, resolve(s.c, {"v(out)"}));
+        double peak = 0; for (auto& r : t.rows) if (r[0] > 8e-3) peak = std::max(peak, r[1]);
+        CHECK_NEAR("SIN steady-state amplitude", peak, std::sqrt(0.5), 2e-3); }
+    {   Sim s("V1 in 0 DC 0\nR1 in out 1k\nR2 out 0 3k\n");
+        Table t = dc(s.c, s.m, "v1", 0, 10, 2.5, resolve(s.c, {"v(out)"}));
+        CHECK_NEAR("dc sweep points", (double)t.rows.size(), 5, 0);
+        CHECK_NEAR("dc sweep value at 10 V", t.rows.back()[1], 7.5, 1e-6); }
+    {   Sim s("V1 in 0 DC 0\nR1 in d 1k\nD1 d 0 1e-14 0.026\n");                     // diode sweep warm-starts Newton
+        Table t = dc(s.c, s.m, "v1", 0, 5, 0.5, resolve(s.c, {"v(d)"}));
+        CHECK_NEAR("diode sweep at 5 V", t.rows.back()[1], 0.7, 0.1); }
+    {   std::ostringstream n;                                                            // 6-stage RC ladder
+        n << "V1 n0 0 AC 1\n";
+        for (int i = 1; i <= 6; i++) n << "R" << i << " n" << i - 1 << " n" << i << " 1k\nC" << i << " n" << i << " 0 1n\n";
+        Sim s(n.str());
+        Table t = prima(s.c, s.m, 20, {"dec", 10, 1e3, 1e8}, resolve(s.c, {"v(n6)"}).front());
+        double emax = 0; for (double e : t.column("abs_err")) emax = std::max(emax, e);
+        CHECK_NEAR("PRIMA full order equals exact", emax, 0, 1e-9);
+        Table t3 = prima(s.c, s.m, 3, {"dec", 10, 1e3, 1e8}, resolve(s.c, {"v(n6)"}).front());
+        double e3 = 0; for (double e : t3.column("abs_err")) e3 = std::max(e3, e);
+        CHECK_NEAR("PRIMA order 3 is a good approximation", e3, 0, 0.15);
+        for (auto& pole : poles(s.c, s.m)) if (pole.real() >= 0) { failures++; std::cout << "FAIL unstable pole\n"; } }
+    {   std::ostringstream n;                                                            // 1000-stage ladder: sparse solve
+        n << "V1 n0 0 DC 1\n";
+        for (int i = 1; i <= 1000; i++) n << "R" << i << " n" << i - 1 << " n" << i << " 1\nC" << i << " n" << i << " 0 1p\n";
+        n << "RL n1000 0 1000\n";
+        Sim s(n.str());
+        CHECK_NEAR("1000-stage ladder DC", s.v(op(s.c, s.m), "n1000"), 0.5, 1e-6); }
+    {   Sim s("V1 a 0 DC 1\nC1 a b 1n\n");   // node reachable only through a capacitor
+        CHECK_NEAR("floating DC node settles to 0 V (GMIN)", s.v(op(s.c, s.m), "b"), 0, 1e-6); }
+    {   bool threw = false;
+        try { Sim s("V1 a 0 DC 1\nV2 a 0 DC 2\n"); op(s.c, s.m); } catch (...) { threw = true; }
+        CHECK_NEAR("conflicting sources are reported", threw, 1, 0); }
+    std::cout << (failures ? "FAILED\n" : "all tests passed\n");
+    return failures ? 1 : 0;
+}
